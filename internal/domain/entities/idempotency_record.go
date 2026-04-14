@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,4 +28,8 @@ func NewIdempotencyRecord(key string, request string) *IdempotencyRecord {
 func (i *IdempotencyRecord) SetResponse(response string, statusCode int) {
 	i.Response = response
 	i.StatusCode = statusCode
+}
+
+func (i *IdempotencyRecord) UnmarshalResponse(v interface{}) error {
+	return json.Unmarshal([]byte(i.Response), v)
 }

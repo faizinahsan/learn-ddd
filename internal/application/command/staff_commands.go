@@ -20,8 +20,8 @@ type LoginCommand struct {
 
 type UpdateStaffCommand struct {
 	Id             uuid.UUID `json:"id"`
-	Name           string    `json:"name,omitempty"`
-	Role           string    `json:"role,omitempty"`
+	Name           *string   `json:"name,omitempty"`
+	Role           *string   `json:"role,omitempty"`
 	IsActive       *bool     `json:"is_active,omitempty"`
 	IdempotencyKey string    `json:"idempotency_key,omitempty"`
 }

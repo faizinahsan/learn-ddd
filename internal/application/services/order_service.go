@@ -1,16 +1,16 @@
-// internal/application/services/order_service.go
 package services
 
 import (
+	"context"
 	"errors"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/sklinkert/go-ddd/internal/application/command"
 	"github.com/sklinkert/go-ddd/internal/application/common"
-	"github.com/sklinkert/go-ddd/internal/application/interfaces"
-	"github.com/sklinkert/go-ddd/internal/application/query"
+	q "github.com/sklinkert/go-ddd/internal/application/query"
 	"github.com/sklinkert/go-ddd/internal/domain/entities"
 	"github.com/sklinkert/go-ddd/internal/domain/repositories"
-	"time"
 )
 
 type OrderService struct {
@@ -25,7 +25,7 @@ func NewOrderService(
 	menuRepo repositories.MenuRepository,
 	staffRepo repositories.StaffRepository,
 	idempotencyRepo repositories.IdempotencyRepository,
-) interfaces.OrderService {
+) *OrderService {
 	return &OrderService{
 		orderRepo:       orderRepo,
 		menuRepo:        menuRepo,
@@ -35,9 +35,10 @@ func NewOrderService(
 }
 
 func (s *OrderService) CreateOrder(cmd *command.CreateOrderCommand) (*common.OrderResult, error) {
-	// Check idempotency
+	ctx := context.Background()
+
 	if cmd.IdempotencyKey != "" {
-		if record, err := s.idempotencyRepo.FindByKey(cmd.IdempotencyKey); err == nil {
+		if record, err := s.idempotencyRepo.FindByKey(ctx, cmd.IdempotencyKey); err == nil {
 			var result common.OrderResult
 			if err := record.UnmarshalResponse(&result); err == nil {
 				return &result, nil
@@ -45,7 +46,6 @@ func (s *OrderService) CreateOrder(cmd *command.CreateOrderCommand) (*common.Ord
 		}
 	}
 
-	// Validate staff exists
 	staff, err := s.staffRepo.FindById(cmd.StaffId)
 	if err != nil {
 		return nil, errors.New("staff not found")
@@ -54,7 +54,6 @@ func (s *OrderService) CreateOrder(cmd *command.CreateOrderCommand) (*common.Ord
 		return nil, errors.New("staff is not active")
 	}
 
-	// Create order
 	order := entities.NewOrder(cmd.StaffId, cmd.CustomerName, cmd.CustomerPhone)
 	order.Notes = cmd.Notes
 
@@ -65,18 +64,18 @@ func (s *OrderService) CreateOrder(cmd *command.CreateOrderCommand) (*common.Ord
 
 	result := &common.OrderResult{Result: savedOrder}
 
-	// Save idempotency record
 	if cmd.IdempotencyKey != "" {
-		s.idempotencyRepo.Save(cmd.IdempotencyKey, cmd, result, 201)
+		s.idempotencyRepo.Save(ctx, cmd.IdempotencyKey, cmd, result, 201)
 	}
 
 	return result, nil
 }
 
 func (s *OrderService) AddOrderItem(cmd *command.AddOrderItemCommand) (*common.OrderResult, error) {
-	// Check idempotency
+	ctx := context.Background()
+
 	if cmd.IdempotencyKey != "" {
-		if record, err := s.idempotencyRepo.FindByKey(cmd.IdempotencyKey); err == nil {
+		if record, err := s.idempotencyRepo.FindByKey(ctx, cmd.IdempotencyKey); err == nil {
 			var result common.OrderResult
 			if err := record.UnmarshalResponse(&result); err == nil {
 				return &result, nil
@@ -84,7 +83,6 @@ func (s *OrderService) AddOrderItem(cmd *command.AddOrderItemCommand) (*common.O
 		}
 	}
 
-	// Get order
 	order, err := s.orderRepo.FindById(cmd.OrderId)
 	if err != nil {
 		return nil, errors.New("order not found")
@@ -94,19 +92,15 @@ func (s *OrderService) AddOrderItem(cmd *command.AddOrderItemCommand) (*common.O
 		return nil, errors.New("cannot modify paid order")
 	}
 
-	// Get menu item
 	menuItem, err := s.menuRepo.FindMenuItemById(cmd.MenuItemId)
 	if err != nil {
 		return nil, errors.New("menu item not found")
 	}
 
-	// Add item to order
-	err = order.AddItem(menuItem, cmd.Quantity, cmd.SpecialInstructions)
-	if err != nil {
+	if err = order.AddItem(menuItem, cmd.Quantity, cmd.SpecialInstructions); err != nil {
 		return nil, err
 	}
 
-	// Save order
 	updatedOrder, err := s.orderRepo.Update(order)
 	if err != nil {
 		return nil, err
@@ -114,18 +108,18 @@ func (s *OrderService) AddOrderItem(cmd *command.AddOrderItemCommand) (*common.O
 
 	result := &common.OrderResult{Result: updatedOrder}
 
-	// Save idempotency record
 	if cmd.IdempotencyKey != "" {
-		s.idempotencyRepo.Save(cmd.IdempotencyKey, cmd, result, 200)
+		s.idempotencyRepo.Save(ctx, cmd.IdempotencyKey, cmd, result, 200)
 	}
 
 	return result, nil
 }
 
 func (s *OrderService) ProcessPayment(cmd *command.ProcessPaymentCommand) (*common.OrderResult, error) {
-	// Check idempotency
+	ctx := context.Background()
+
 	if cmd.IdempotencyKey != "" {
-		if record, err := s.idempotencyRepo.FindByKey(cmd.IdempotencyKey); err == nil {
+		if record, err := s.idempotencyRepo.FindByKey(ctx, cmd.IdempotencyKey); err == nil {
 			var result common.OrderResult
 			if err := record.UnmarshalResponse(&result); err == nil {
 				return &result, nil
@@ -133,25 +127,19 @@ func (s *OrderService) ProcessPayment(cmd *command.ProcessPaymentCommand) (*comm
 		}
 	}
 
-	// Get order
 	order, err := s.orderRepo.FindById(cmd.OrderId)
 	if err != nil {
 		return nil, errors.New("order not found")
 	}
 
-	// Validate payment amount
 	if cmd.AmountPaid < order.TotalAmount {
 		return nil, errors.New("insufficient payment amount")
 	}
 
-	// Process payment
-	paymentMethod := entities.PaymentMethod(cmd.PaymentMethod)
-	err = order.ProcessPayment(paymentMethod)
-	if err != nil {
+	if err = order.ProcessPayment(entities.PaymentMethod(cmd.PaymentMethod)); err != nil {
 		return nil, err
 	}
 
-	// Save order
 	updatedOrder, err := s.orderRepo.Update(order)
 	if err != nil {
 		return nil, err
@@ -159,9 +147,8 @@ func (s *OrderService) ProcessPayment(cmd *command.ProcessPaymentCommand) (*comm
 
 	result := &common.OrderResult{Result: updatedOrder}
 
-	// Save idempotency record
 	if cmd.IdempotencyKey != "" {
-		s.idempotencyRepo.Save(cmd.IdempotencyKey, cmd, result, 200)
+		s.idempotencyRepo.Save(ctx, cmd.IdempotencyKey, cmd, result, 200)
 	}
 
 	return result, nil
@@ -173,9 +160,7 @@ func (s *OrderService) UpdateOrderStatus(cmd *command.UpdateOrderStatusCommand) 
 		return nil, errors.New("order not found")
 	}
 
-	status := entities.OrderStatus(cmd.Status)
-	err = order.UpdateStatus(status)
-	if err != nil {
+	if err = order.UpdateStatus(entities.OrderStatus(cmd.Status)); err != nil {
 		return nil, err
 	}
 
@@ -197,8 +182,7 @@ func (s *OrderService) ApplyDiscount(cmd *command.ApplyDiscountCommand) (*common
 		return nil, errors.New("cannot apply discount to paid order")
 	}
 
-	err = order.ApplyDiscount(cmd.DiscountAmount)
-	if err != nil {
+	if err = order.ApplyDiscount(cmd.DiscountAmount); err != nil {
 		return nil, err
 	}
 
@@ -210,24 +194,23 @@ func (s *OrderService) ApplyDiscount(cmd *command.ApplyDiscountCommand) (*common
 	return &common.OrderResult{Result: updatedOrder}, nil
 }
 
-// Query methods
-func (s *OrderService) FindOrderById(query *query.GetOrderByIdQuery) (*query.OrderQueryResult, error) {
+func (s *OrderService) FindOrderById(query *q.GetOrderByIdQuery) (*q.OrderQueryResult, error) {
 	order, err := s.orderRepo.FindById(query.Id)
 	if err != nil {
 		return nil, err
 	}
-	return &query.OrderQueryResult{Result: order}, nil
+	return &q.OrderQueryResult{Result: order}, nil
 }
 
-func (s *OrderService) FindOrdersByStatus(query *query.GetOrdersByStatusQuery) (*query.OrderListQueryResult, error) {
+func (s *OrderService) FindOrdersByStatus(query *q.GetOrdersByStatusQuery) (*q.OrderListQueryResult, error) {
 	orders, err := s.orderRepo.FindByStatus(query.Status)
 	if err != nil {
 		return nil, err
 	}
-	return &query.OrderListQueryResult{Result: orders, Total: len(orders)}, nil
+	return &q.OrderListQueryResult{Result: orders, Total: len(orders)}, nil
 }
 
-func (s *OrderService) GetDailySales(query *query.GetDailySalesQuery) (*query.DailySalesResult, error) {
+func (s *OrderService) GetDailySales(query *q.GetDailySalesQuery) (*q.DailySalesResult, error) {
 	startOfDay := time.Date(query.Date.Year(), query.Date.Month(), query.Date.Day(), 0, 0, 0, 0, query.Date.Location())
 	endOfDay := startOfDay.Add(24 * time.Hour)
 
@@ -236,20 +219,18 @@ func (s *OrderService) GetDailySales(query *query.GetDailySalesQuery) (*query.Da
 		return nil, err
 	}
 
-	// Filter by staff if specified
 	if query.StaffId != nil {
-		var filteredOrders []*entities.Order
+		var filtered []*entities.Order
 		for _, order := range orders {
 			if order.StaffId == *query.StaffId {
-				filteredOrders = append(filteredOrders, order)
+				filtered = append(filtered, order)
 			}
 		}
-		orders = filteredOrders
+		orders = filtered
 	}
 
-	// Calculate totals
 	var totalRevenue, totalDiscount, totalTax float64
-	itemSales := make(map[uuid.UUID]*query.TopSellingItem)
+	itemSales := make(map[uuid.UUID]*q.TopSellingItem)
 
 	for _, order := range orders {
 		if order.PaymentStatus == entities.PaymentStatusPaid {
@@ -257,13 +238,12 @@ func (s *OrderService) GetDailySales(query *query.GetDailySalesQuery) (*query.Da
 			totalDiscount += order.DiscountAmount
 			totalTax += order.TaxAmount
 
-			// Track item sales
 			for _, item := range order.Items {
 				if existing, exists := itemSales[item.MenuItemId]; exists {
 					existing.Quantity += item.Quantity
 					existing.Revenue += item.TotalPrice
 				} else {
-					itemSales[item.MenuItemId] = &query.TopSellingItem{
+					itemSales[item.MenuItemId] = &q.TopSellingItem{
 						MenuItemId:   item.MenuItemId,
 						MenuItemName: item.MenuItem.Name,
 						Quantity:     item.Quantity,
@@ -274,13 +254,12 @@ func (s *OrderService) GetDailySales(query *query.GetDailySalesQuery) (*query.Da
 		}
 	}
 
-	// Convert map to slice for top items
-	var topItems []query.TopSellingItem
+	var topItems []q.TopSellingItem
 	for _, item := range itemSales {
 		topItems = append(topItems, *item)
 	}
 
-	return &query.DailySalesResult{
+	return &q.DailySalesResult{
 		Date:          query.Date,
 		TotalOrders:   len(orders),
 		TotalRevenue:  totalRevenue,

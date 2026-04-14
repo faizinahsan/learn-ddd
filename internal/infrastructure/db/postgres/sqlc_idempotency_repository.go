@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"github.com/sklinkert/go-ddd/internal/domain/entities"
@@ -79,4 +80,14 @@ func (r *SqlcIdempotencyRepository) Update(ctx context.Context, record *entities
 		StatusCode: int(updatedRecord.StatusCode),
 		CreatedAt:  timeFromTimestamptz(updatedRecord.CreatedAt),
 	}, nil
+}
+
+func (r *SqlcIdempotencyRepository) Save(ctx context.Context, key string, request interface{}, response interface{}, statusCode int) (*entities.IdempotencyRecord, error) {
+	requestJSON, _ := json.Marshal(request)
+	responseJSON, _ := json.Marshal(response)
+	
+	record := entities.NewIdempotencyRecord(key, string(requestJSON))
+	record.SetResponse(string(responseJSON), statusCode)
+	
+	return r.Create(ctx, record)
 }

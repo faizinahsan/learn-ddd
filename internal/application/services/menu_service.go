@@ -1,11 +1,11 @@
-// internal/application/services/menu_service.go
 package services
 
 import (
+	"context"
 	"errors"
 	"github.com/sklinkert/go-ddd/internal/application/command"
 	"github.com/sklinkert/go-ddd/internal/application/common"
-	"github.com/sklinkert/go-ddd/internal/application/query"
+	menuquery "github.com/sklinkert/go-ddd/internal/application/query"
 	"github.com/sklinkert/go-ddd/internal/domain/entities"
 	"github.com/sklinkert/go-ddd/internal/domain/repositories"
 )
@@ -26,9 +26,11 @@ func NewMenuService(
 }
 
 func (s *MenuService) CreateCategory(cmd *command.CreateMenuCategoryCommand) (*common.MenuCategoryResult, error) {
+	ctx := context.Background()
+	
 	// Check idempotency
 	if cmd.IdempotencyKey != "" {
-		if record, err := s.idempotencyRepo.FindByKey(cmd.IdempotencyKey); err == nil {
+		if record, err := s.idempotencyRepo.FindByKey(ctx, cmd.IdempotencyKey); err == nil {
 			var result common.MenuCategoryResult
 			if err := record.UnmarshalResponse(&result); err == nil {
 				return &result, nil
@@ -50,16 +52,18 @@ func (s *MenuService) CreateCategory(cmd *command.CreateMenuCategoryCommand) (*c
 
 	// Save idempotency record
 	if cmd.IdempotencyKey != "" {
-		s.idempotencyRepo.Save(cmd.IdempotencyKey, cmd, result, 201)
+		s.idempotencyRepo.Save(ctx, cmd.IdempotencyKey, cmd, result, 201)
 	}
 
 	return result, nil
 }
 
 func (s *MenuService) CreateMenuItem(cmd *command.CreateMenuItemCommand) (*common.MenuItemResult, error) {
+	ctx := context.Background()
+	
 	// Check idempotency
 	if cmd.IdempotencyKey != "" {
-		if record, err := s.idempotencyRepo.FindByKey(cmd.IdempotencyKey); err == nil {
+		if record, err := s.idempotencyRepo.FindByKey(ctx, cmd.IdempotencyKey); err == nil {
 			var result common.MenuItemResult
 			if err := record.UnmarshalResponse(&result); err == nil {
 				return &result, nil
@@ -94,7 +98,7 @@ func (s *MenuService) CreateMenuItem(cmd *command.CreateMenuItemCommand) (*commo
 
 	// Save idempotency record
 	if cmd.IdempotencyKey != "" {
-		s.idempotencyRepo.Save(cmd.IdempotencyKey, cmd, result, 201)
+		s.idempotencyRepo.Save(ctx, cmd.IdempotencyKey, cmd, result, 201)
 	}
 
 	return result, nil
@@ -107,11 +111,11 @@ func (s *MenuService) UpdateMenuItem(cmd *command.UpdateMenuItemCommand) (*commo
 	}
 
 	// Update fields if provided
-	if cmd.Name != "" {
-		menuItem.Name = cmd.Name
+	if cmd.Name != nil {
+		menuItem.Name = *cmd.Name
 	}
-	if cmd.Description != "" {
-		menuItem.Description = cmd.Description
+	if cmd.Description != nil {
+		menuItem.Description = *cmd.Description
 	}
 	if cmd.Price != nil {
 		err = menuItem.UpdatePrice(*cmd.Price)
@@ -138,26 +142,26 @@ func (s *MenuService) UpdateMenuItem(cmd *command.UpdateMenuItemCommand) (*commo
 }
 
 // Query methods
-func (s *MenuService) FindAllCategories() (*query.MenuCategoryListQueryResult, error) {
+func (s *MenuService) FindAllCategories() (*menuquery.MenuCategoryListQueryResult, error) {
 	categories, err := s.menuRepo.FindAllCategories()
 	if err != nil {
 		return nil, err
 	}
-	return &query.MenuCategoryListQueryResult{Result: categories}, nil
+	return &menuquery.MenuCategoryListQueryResult{Result: categories}, nil
 }
 
-func (s *MenuService) FindAvailableMenuItems() (*query.MenuItemListQueryResult, error) {
+func (s *MenuService) FindAvailableMenuItems() (*menuquery.MenuItemListQueryResult, error) {
 	items, err := s.menuRepo.FindAvailableMenuItems()
 	if err != nil {
 		return nil, err
 	}
-	return &query.MenuItemListQueryResult{Result: items}, nil
+	return &menuquery.MenuItemListQueryResult{Result: items}, nil
 }
 
-func (s *MenuService) FindMenuItemsByCategory(query *query.GetMenuItemsByCategoryQuery) (*query.MenuItemListQueryResult, error) {
-	items, err := s.menuRepo.FindMenuItemsByCategory(query.CategoryId)
+func (s *MenuService) FindMenuItemsByCategory(q *menuquery.GetMenuItemsByCategoryQuery) (*menuquery.MenuItemListQueryResult, error) {
+	items, err := s.menuRepo.FindMenuItemsByCategory(q.CategoryId)
 	if err != nil {
 		return nil, err
 	}
-	return &query.MenuItemListQueryResult{Result: items}, nil
+	return &menuquery.MenuItemListQueryResult{Result: items}, nil
 }
