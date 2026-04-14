@@ -1,0 +1,22 @@
+# Install via Homebrew (macOS)
+brew install golang-migrate
+
+# Atau install via Go
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+
+# Dari root directory project
+migrate create -ext sql -dir migrations -seq pos_schema
+
+# Isi file dengan SQL di atas, lalu jalankan migration
+go run migrate.go -database-url "postgres://user:password@localhost/dbname?sslmode=disable" -command up
+
+#Pakai Script Helper
+chmod +x create_migration.sh
+./create_migration.sh pos_schema
+
+# Command Migrasi
+go run migrate.go -database-url "postgres://user:pass@localhost/dbname?sslmode=disable" -command up
+
+go run migrate.go -database-url "postgres://user:pass@localhost/dbname?sslmode=disable" -command down -steps 1
+
+go run migrate.go -database-url "postgres://user:pass@localhost/dbname?sslmode=disable" -command version
